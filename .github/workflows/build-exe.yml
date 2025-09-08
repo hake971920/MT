@@ -5,12 +5,9 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
-  # 添加手动触发选项
-  workflow_dispatch:
 
 env:
   MAIN_SCRIPT: example/3-exporter.py
-  PYTHON_VERSION: "3.10"
 
 permissions:
   contents: read
@@ -23,18 +20,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Python ${{ env.PYTHON_VERSION }}
-        uses: actions/setup-python@v4  # 更新到 v4
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
       - name: Cache pip packages
         uses: actions/cache@v4
         with:
-          path: ~\AppData\Local\pip\Cache  # Windows 正确的 pip 缓存路径
+          path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
+
+      - name: Setup Python 3.10
+        uses: actions/setup-python@v3
+        with:
+          python-version: "3.10"
 
       - name: Install dependencies
         run: |
@@ -42,83 +39,26 @@ jobs:
           pip install pyinstaller
           if (Test-Path requirements.txt) {
             pip install -r requirements.txt
-          } else {
-            Write-Host "requirements.txt not found, skipping"
           }
 
-      - name: Cache PyInstaller build files
+      - name: Cache PyInstaller dist
         uses: actions/cache@v4
         with:
-          path: |
-            build
-            __pycache__
-          key: ${{ runner.os }}-pyinstaller-build-${{ hashFiles(env.MAIN_SCRIPT) }}
+          path: dist
+          key: ${{ runner.os }}-pyinstaller-dist-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-pyinstaller-build-
+            ${{ runner.os }}-pyinstaller-dist-
 
       - name: Build EXE
         run: |
           echo "开始打包 ${{ env.MAIN_SCRIPT }}"
-          # 添加更多 PyInstaller 选项以优化构建
-          pyinstaller --noconsole --onefile --clean --name "memotrace" ${{ env.MAIN_SCRIPT }}
+          pyinstaller --noconsole --onefile ${{ env.MAIN_SCRIPT }}
 
-      - name: Verify build output
-        run: |
-          Write-Host "构建完成，检查输出文件："
-          if (Test-Path "dist\memotrace.exe") {
-            dir dist\memotrace.exe
-            $fileSize = (Get-Item "dist\memotrace.exe").length
-            Write-Host "文件大小: $([math]::Round($fileSize/1MB, 2)) MB"
-          } else {
-            Write-Host "错误: EXE 文件未生成！"
-            dir dist
-            exit 1
-          }
+      - name: Show output files
+        run: dir dist
 
       - name: Upload EXE Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: memotrace-exe-${{ github.sha }}
-          path: dist/memotrace.exe
-          retention-days: 30  # 设置保留天数
-
-  # 发布到 GitHub Release
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')  # 只在推送 v 开头的标签时运行
-
-    steps:
-      - name: Download artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: memotrace-exe-${{ github.sha }}
-          path: ./release
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ./release/memotrace.exe
-          name: Release ${{ github.ref_name }}
-          body: |
-            ## MemoAI Memory Trace Tool ${{ github.ref_name }}
-            
-            ### 📦 下载
-            - **memotrace.exe**: Windows 可执行文件
-            
-            ### ✨ 功能特性
-            - 内存跟踪和分析
-            - GUI 和命令行界面支持
-            - 数据导出功能
-            
-            ### 📋 使用说明
-            1. 下载 `memotrace.exe`
-            2. 双击运行或在命令行中使用
-            3. 查看项目文档了解详细用法
-            
-            ---
-            完整源码请查看 Source code 下载链接
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: memotrace-exe
+          path: dist/3-exporter.exe
